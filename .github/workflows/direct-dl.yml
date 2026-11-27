@@ -1,0 +1,40 @@
+name: 直链文件下载
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: '文件直链'
+        required: true
+        type: string
+      name:
+        description: '输出文件名(英文)'
+        required: true
+        type: string
+      referer:
+        description: 'Referer'
+        required: false
+        type: string
+        default: 'https://hentaigasm.com/'
+jobs:
+  dl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: 下载
+        run: |
+          mkdir -p out
+          aria2c -x 16 -s 16 -k 1M --console-log-level=warn --summary-interval=15 \
+            --header="Referer: ${{ github.event.inputs.referer }}" \
+            --header="User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
+            -d out -o "${{ github.event.inputs.name }}" "${{ github.event.inputs.url }}" || \
+          curl -L --retry 5 --retry-delay 3 -C - \
+            -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36" \
+            -e "${{ github.event.inputs.referer }}" \
+            -o "out/${{ github.event.inputs.name }}" "${{ github.event.inputs.url }}"
+          ls -l out/ && md5sum out/* 2>/dev/null | head -3
+      - name: 上传
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct_${{ github.event.inputs.name }}
+          path: out/
+          retention-days: 7
