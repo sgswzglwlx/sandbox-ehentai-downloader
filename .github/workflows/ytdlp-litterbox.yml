@@ -1,0 +1,43 @@
+name: yt-dlp + litterbox 直传
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: '视频URL'
+        required: true
+        type: string
+      name:
+        description: '文件名（不含扩展名）'
+        required: true
+        type: string
+
+env:
+  INPUT_URL: ${{ github.event.inputs.url }}
+  INPUT_NAME: ${{ github.event.inputs.name }}
+
+jobs:
+  dl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: 装 yt-dlp
+        run: pip install -q -U "yt-dlp[default,curl-cffi]"
+
+      - name: 下载
+        run: |
+          mkdir -p out
+          yt-dlp --impersonate chrome -f 'best' -o "out/${INPUT_NAME}.%(ext)s" --no-part "$INPUT_URL" || \
+          yt-dlp --impersonate chrome -f 'best' --merge-output-format mp4 -o "out/${INPUT_NAME}.%(ext)s" --no-part "$INPUT_URL"
+          ls -la out/
+          file out/*
+
+      - name: 上传 litterbox
+        run: |
+          FILE=$(ls out/* | head -1)
+          SZ=$(stat -c%s "$FILE")
+          echo "文件大小: $SZ bytes"
+          if [ "$SZ" -gt 1000000000 ]; then echo "超过 1GB 限制"; exit 1; fi
+          RESP=$(curl -s --max-time 900 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$FILE" https://litterbox.catbox.moe/resources/internals/api.php)
+          echo "=================================="
+          echo "LITTERBOX_URL: $RESP"
+          echo "=================================="
