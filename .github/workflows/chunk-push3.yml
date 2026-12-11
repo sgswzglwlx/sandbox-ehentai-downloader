@@ -1,0 +1,70 @@
+name: 分卷推送v5 (批量多artifact)
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_ids:
+        description: 'artifact ID列表（逗号分隔，最多5个）'
+        required: true
+        type: string
+      chunk_mb:
+        description: '分卷大小MB（默认18）'
+        required: false
+        type: string
+        default: '18'
+
+env:
+  ART_IDS: ${{ github.event.inputs.artifact_ids }}
+  CHUNK_MB: ${{ github.event.inputs.chunk_mb }}
+
+jobs:
+  chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: 批量下载+拆卷
+        env:
+          GH_TOKEN: ${{ secrets.MY_PAT }}
+        run: |
+          set -e
+          TS=$(date +%s)
+          echo "TS=$TS" >> $GITHUB_ENV
+          mkdir -p parts
+          IFS=',' read -ra IDS <<< "$ART_IDS"
+          i=0
+          for AID in "${IDS[@]}"; do
+            AID=$(echo "$AID" | tr -d ' ')
+            [ -z "$AID" ] && continue
+            i=$((i+1))
+            echo "=== [$i] artifact $AID ==="
+            mkdir -p "parts/b${i}"
+            curl -sL --max-time 600 -H "Authorization: token $GH_TOKEN" \
+              -o "work_$AID.zip" \
+              "https://api.github.com/repos/sgswzglwlx/sandbox-ehentai-downloader/actions/artifacts/$AID/zip"
+            SZ=$(stat -c%s "work_$AID.zip" 2>/dev/null || echo 0)
+            echo "  下载: $SZ bytes"
+            [ "$SZ" -lt 1000 ] && { echo "  ❌ 下载失败，跳过"; continue; }
+            cd "parts/b${i}"
+            split -b "${CHUNK_MB}m" "../../work_$AID.zip" "${TS}b${i}-"
+            echo "  分卷: $(ls | wc -l)"
+            cd ../..
+            rm -f "work_$AID.zip"
+          done
+          echo "=== 总批次: $i ==="
+          ls -la parts/
+
+      - name: 推送到 chunk-host2（保留历史，多批次共存）
+        env:
+          GH_TOKEN: ${{ secrets.MY_PAT }}
+        run: |
+          git clone --depth 1 https://x-access-token:${GH_TOKEN}@github.com/sgswzglwlx/chunk-host2.git /tmp/ch
+          cd /tmp/ch
+          git config user.name "chunk-bot"
+          git config user.email "chunk-bot@users.noreply.github.com"
+          mkdir -p chunks
+          cp -a $GITHUB_WORKSPACE/parts/*/* chunks/
+          ls chunks | head -5
+          echo "总文件: $(ls chunks | wc -l)"
+          git add -A
+          git commit -m "batch ${TS} artifacts"
+          git push origin main
+          echo "✅ 推送完成 TS=${TS}"
