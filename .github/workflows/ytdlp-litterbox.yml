@@ -14,6 +14,7 @@ on:
 env:
   INPUT_URL: ${{ github.event.inputs.url }}
   INPUT_NAME: ${{ github.event.inputs.name }}
+  UA: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
 jobs:
   dl:
@@ -29,15 +30,28 @@ jobs:
           yt-dlp --impersonate chrome -f 'best' -o "out/${INPUT_NAME}.%(ext)s" --no-part "$INPUT_URL" || \
           yt-dlp --impersonate chrome -f 'best' --merge-output-format mp4 -o "out/${INPUT_NAME}.%(ext)s" --no-part "$INPUT_URL"
           ls -la out/
-          file out/*
 
-      - name: 上传 litterbox
+      - name: 上传 litterbox（带浏览器UA）
         run: |
           FILE=$(ls out/* | head -1)
           SZ=$(stat -c%s "$FILE")
           echo "文件大小: $SZ bytes"
-          if [ "$SZ" -gt 1000000000 ]; then echo "超过 1GB 限制"; exit 1; fi
-          RESP=$(curl -s --max-time 900 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$FILE" https://litterbox.catbox.moe/resources/internals/api.php)
-          echo "=================================="
+          echo "--- 尝试 litterbox ---"
+          RESP=$(curl -s --max-time 1200 \
+            -H "User-Agent: $UA" \
+            -H "Referer: https://litterbox.catbox.moe/" \
+            -H "Origin: https://litterbox.catbox.moe" \
+            -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$FILE" \
+            https://litterbox.catbox.moe/resources/internals/api.php)
           echo "LITTERBOX_URL: $RESP"
-          echo "=================================="
+          if echo "$RESP" | grep -q "https://"; then echo "UPLOAD_OK=1" >> $GITHUB_ENV; fi
+
+      - name: 备用上传 gofile
+        if: env.UPLOAD_OK != '1'
+        run: |
+          FILE=$(ls out/* | head -1)
+          echo "--- 尝试 gofile ---"
+          SRV=$(curl -s -H "User-Agent: $UA" https://api.gofile.io/servers | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['data']['servers'][0]['name'])" 2>/dev/null)
+          echo "server: $SRV"
+          RESP=$(curl -s --max-time 1200 -H "User-Agent: $UA" -F "file=@$FILE" "https://$SRV.gofile.io/contents/uploadfile")
+          echo "GOFILE_RESP: $RESP" | head -c 2000
