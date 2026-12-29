@@ -1,0 +1,28 @@
+name: 单文件抓取
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: '下载地址'
+        required: true
+        type: string
+      name:
+        description: '保存文件名'
+        required: true
+        type: string
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载
+        run: |
+          curl -L --retry 3 --max-time 1800 -A "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36" -o "${{ github.event.inputs.name }}" "${{ github.event.inputs.url }}"
+          ls -l "${{ github.event.inputs.name }}"
+          file "${{ github.event.inputs.name }}" || true
+          sha256sum "${{ github.event.inputs.name }}"
+      - name: 上传
+        uses: actions/upload-artifact@v4
+        with:
+          name: file
+          path: ${{ github.event.inputs.name }}
+          compression-level: 0
